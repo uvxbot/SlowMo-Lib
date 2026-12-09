@@ -2,131 +2,151 @@ package io.themegax.slowmo;
 
 import io.themegax.slowmo.config.SlowmoConfig;
 import io.themegax.slowmo.ext.PlayerEntityExt;
-import io.themegax.slowmo.mixin.common.MinecraftServerAccessor;
+import io.themegax.slowmo.network.PlayerTickratePayload;
 import io.themegax.slowmo.registry.CommandRegistry;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
-import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
-import net.fabricmc.fabric.api.gamerule.v1.GameRuleFactory;
-import net.fabricmc.fabric.api.gamerule.v1.GameRuleRegistry;
-import net.fabricmc.fabric.api.gamerule.v1.rule.DoubleRule;
-import net.fabricmc.fabric.api.networking.v1.PacketByteBufs;
-import net.fabricmc.fabric.api.networking.v1.PlayerLookup;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
+import net.fabricmc.fabric.api.gamerule.v1.GameRuleBuilder;
+import net.fabricmc.fabric.api.gamerule.v1.GameRuleEvents;
+import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.entity.Entity;
-import net.minecraft.network.PacketByteBuf;
+import net.minecraft.resources.Identifier;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.server.network.ServerPlayerEntity;
-import net.minecraft.server.world.ServerWorld;
-import net.minecraft.util.Identifier;
-import net.minecraft.util.Util;
-import net.minecraft.world.GameRules;
+import net.minecraft.server.ServerTickRateManager;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.gamerules.GameRule;
+import net.minecraft.world.level.gamerules.GameRuleCategory;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-
-import static net.minecraft.util.math.MathHelper.clamp;
 
 public class SlowmoMain implements ModInitializer {
 	private static final Logger LOGGER = LoggerFactory.getLogger("SlowMo Lib");
 
-	private static final String modID = "slowmo";
-	public static final Identifier TICKRATE_PACKET_ID = new Identifier(modID, "tickrate_packet");
-	public static final Identifier SERVER_TICKRATE_PACKET_ID = new Identifier(modID, "server_tickrate_packet");
+	private static final String MOD_ID = "slowmo";
 
 	public static final float DEFAULT_TICKRATE = 20;
 	public static final float MIN_TICKRATE = 0.1f;
 	public static final float MAX_TICKRATE = 1000;
 
-	public static float ticksPerSecond = 20;
-	public static long millisecondsPerTick = 50L;
-
-	public static int permissionLevel = 2;
-
-	public static final GameRules.Key<DoubleRule> WORLD_TICK_SPEED =
-			GameRuleRegistry.register("worldTickspeed",
-					GameRules.Category.MISC,
-					GameRuleFactory.createDoubleRule(DEFAULT_TICKRATE));
+	/**
+	 * Saved world tick speed. Changing it with /gamerule changes the server tickrate, and any change to the
+	 * server tickrate (our commands, the API or vanilla's /tick rate) is written back here so it survives restarts.
+	 */
+	public static final GameRule<Double> WORLD_TICK_SPEED = GameRuleBuilder.forDouble(DEFAULT_TICKRATE)
+			.category(GameRuleCategory.MISC)
+			.range(0.1, (double) MAX_TICKRATE)
+			.buildAndRegister(id("world_tick_speed"));
 
 	@Override
 	public void onInitialize() {
-		new SlowmoConfig(modID).load();
+		SlowmoConfig.load();
 
-		if (SlowmoConfig.tickrateCommands) {
-			permissionLevel = SlowmoConfig.getPermissionLevel();
+		PayloadTypeRegistry.clientboundPlay().register(PlayerTickratePayload.TYPE, PlayerTickratePayload.CODEC);
+
+		if (SlowmoConfig.get().tickrateCommands) {
 			CommandRegistry.init();
 		}
-		ServerTickEvents.END_SERVER_TICK.register(this::onServerTick);
-		ServerEntityEvents.ENTITY_LOAD.register(this::onEntityLoad);
 
+		// Tell each player's client how fast it should tick (on join, respawn and dimension change)
+		ServerEntityEvents.ENTITY_LOAD.register((entity, level) -> {
+			if (entity instanceof ServerPlayer player) {
+				syncPlayerTickrate(player);
+			}
+		});
 
-		//TODO LIST:
-		// - Client particle spawning smoothing
-		// - Mount ride fix (Priority!)
-		// - Fix item cooldown inconsistency on low server tickrates
-		// - Fix thrown potions/arrows not rendering when too close
-		// - Command Suggestion Provider
+		// Restore the saved world tick speed when the server starts
+		ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+			float saved = server.getGameRules().get(WORLD_TICK_SPEED).floatValue();
+			updateServerTickrate(saved, server);
+		});
+
+		GameRuleEvents.changeCallback(WORLD_TICK_SPEED).register((value, server) -> updateServerTickrate(value.floatValue(), server));
 
 		LOGGER.info("SlowMo Lib Initialized");
 	}
 
 	public static String getModID() {
-		return modID;
+		return MOD_ID;
+	}
+
+	public static Identifier id(String path) {
+		return Identifier.fromNamespaceAndPath(MOD_ID, path);
 	}
 
 	public static Logger getLogger() {
 		return LOGGER;
 	}
 
-	private void onEntityLoad(Entity entity, ServerWorld serverWorld) {
-		if (entity.isPlayer()) {
-			float PLAYER_TICKS_PER_SECOND = ((PlayerEntityExt)entity).getPlayerTicks();
-			updateClientTickrate(PLAYER_TICKS_PER_SECOND, (ServerPlayerEntity) entity);
-
-			PacketByteBuf buf = PacketByteBufs.create();
-			buf.writeFloat(ticksPerSecond);
-			ServerPlayNetworking.send((ServerPlayerEntity) entity, SERVER_TICKRATE_PACKET_ID, buf);
+	public static float clampTickrate(float f) {
+		if (Float.isNaN(f)) {
+			return DEFAULT_TICKRATE;
 		}
+		return Mth.clamp(f, MIN_TICKRATE, MAX_TICKRATE);
 	}
 
-	private void onServerTick(MinecraftServer server) {
-		double tickSpeedGamerule = server.getGameRules().get(WORLD_TICK_SPEED).get();
-		if (tickSpeedGamerule != ticksPerSecond) {
-			updateServerTickrate((float) tickSpeedGamerule, server);
-		}
-	}
-
-	public static void updateServerTickrate(float f, MinecraftServer minecraftServer) {
-		f = clamp(f, MIN_TICKRATE, MAX_TICKRATE);
-
-		if (ticksPerSecond != f) {
-			millisecondsPerTick = (long) (1000/f);
-			ticksPerSecond = f;
-
-			((MinecraftServerAccessor)minecraftServer).setWaitingForNextTick(false);
-			((MinecraftServerAccessor)minecraftServer).setTimeReference(Util.getMeasuringTimeMs()-1);
-			((MinecraftServerAccessor)minecraftServer).setNextTickTimestamp(Util.getMeasuringTimeMs()+ millisecondsPerTick);
-
-			// Change WorldTickSpeed gamerule
-			GameRules gameRules = minecraftServer.getGameRules();
-			DoubleRule rule = gameRules.get(WORLD_TICK_SPEED);
-			rule.setValue(GameRuleFactory.createDoubleRule(f).createRule(), minecraftServer);
-
-			PacketByteBuf buf = PacketByteBufs.create();
-			buf.writeFloat(f);
-
-			for (ServerPlayerEntity player : PlayerLookup.all(minecraftServer)) {
-				ServerPlayNetworking.send(player, SERVER_TICKRATE_PACKET_ID, buf);
-			}
-
+	public static void updateServerTickrate(float f, MinecraftServer server) {
+		f = clampTickrate(f);
+		ServerTickRateManager tickRateManager = server.tickRateManager();
+		if (tickRateManager.tickrate() != f) {
+			// Vanilla's tick rate manager runs the server loop at this speed and syncs it to every client
+			tickRateManager.setTickRate(f);
 			LOGGER.info("Updated server tickrate to {} TPS", f);
 		}
 	}
 
-	public static void updateClientTickrate(float f, ServerPlayerEntity player) {
-		PacketByteBuf buf = PacketByteBufs.create();
-		buf.writeFloat(f);
+	public static void updateClientTickrate(float f, ServerPlayer player) {
+		f = clampTickrate(f);
+		((PlayerEntityExt) player).setPlayerTicks(f);
+		syncPlayerTickrate(player);
+	}
 
-		((PlayerEntityExt)player).setPlayerTicks(f);
-		ServerPlayNetworking.send(player, TICKRATE_PACKET_ID, buf);
+	public static void syncPlayerTickrate(ServerPlayer player) {
+		if (ServerPlayNetworking.canSend(player, PlayerTickratePayload.TYPE)) {
+			ServerPlayNetworking.send(player, new PlayerTickratePayload(((PlayerEntityExt) player).getPlayerTicks()));
+		}
+	}
+
+	/**
+	 * The player whose tickrate drives an entity that is ticked on its own (not as a passenger):
+	 * the entity itself if it is a player, otherwise the player steering it or riding it.
+	 */
+	public static @Nullable ServerPlayer playerDrivingTicks(Entity root) {
+		if (root instanceof ServerPlayer player) {
+			return player;
+		}
+		if (!root.isVehicle()) {
+			return null;
+		}
+		if (root.getControllingPassenger() instanceof ServerPlayer player) {
+			return player;
+		}
+		for (Entity passenger : root.getIndirectPassengers()) {
+			if (passenger instanceof ServerPlayer player) {
+				return player;
+			}
+		}
+		return null;
+	}
+
+	/** How many times to tick a player-driven entity during this server tick (player TPS / server TPS, carried over). */
+	public static int takeWorldTicks(ServerPlayer player, MinecraftServer server) {
+		PlayerEntityExt ext = (PlayerEntityExt) player;
+		float ticks = ext.getOddTicks() + ext.getPlayerTicks() / server.tickRateManager().tickrate();
+		int whole = (int) ticks;
+		ext.setOddTicks(ticks - whole);
+		return whole;
+	}
+
+	/** Same as {@link #takeWorldTicks}, for the movement tick the network handler runs. */
+	public static int takeMovementTicks(ServerPlayer player, MinecraftServer server) {
+		PlayerEntityExt ext = (PlayerEntityExt) player;
+		float ticks = ext.getTickDelta() + ext.getPlayerTicks() / server.tickRateManager().tickrate();
+		int whole = (int) ticks;
+		ext.setTickDelta(ticks - whole);
+		return whole;
 	}
 }

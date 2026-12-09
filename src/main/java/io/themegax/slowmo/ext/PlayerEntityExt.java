@@ -6,5 +6,5 @@ public interface PlayerEntityExt {
     float getTickDelta();
     void setTickDelta(float tickDelta);
     float getOddTicks();
-    void setOddTicks(float tickDelta);
+    void setOddTicks(float oddTicks);
 }

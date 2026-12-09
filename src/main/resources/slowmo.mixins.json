@@ -2,30 +2,19 @@
   "required": true,
   "minVersion": "0.8",
   "package": "io.themegax.slowmo.mixin",
-  "compatibilityLevel": "JAVA_17",
+  "compatibilityLevel": "JAVA_25",
   "mixins": [
-    "common.MinecraftServerAccessor",
-    "common.MinecraftServerMixin",
-    "common.player.PlayerEntityMixin",
-    "common.player.ServerPlayerEntityMixin",
-    "common.network.ServerPlayNetworkHandlerMixin",
-    "common.world.ServerWorldAccessor",
-    "common.world.ServerWorldMixin",
-    "common.world.WorldAccessor"
-  ],
-  "client": [
-    "client.network.ClientPlayerInteractionManagerAccessor",
-    "client.network.ClientPlayerInteractionManagerMixin",
-    "client.world.ClientWorldMixin",
-    "client.render.GameRendererMixin",
-    "client.MinecraftClientAccessor",
-    "client.MinecraftClientMixin",
-    "client.sound.SoundManagerAccessor",
-    "client.sound.SoundSystemAccessor",
-    "client.sound.SoundSystemMixin",
-    "client.render.WorldRendererMixin"
+    "PlayerMixin",
+    "ServerGamePacketListenerImplMixin",
+    "ServerLevelMixin",
+    "ServerPlayerMixin",
+    "ServerTickRateManagerMixin",
+    "TickRateManagerMixin"
   ],
   "injectors": {
     "defaultRequire": 1
+  },
+  "overwrites": {
+    "requireAnnotations": true
   }
 }

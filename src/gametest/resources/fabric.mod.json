@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "slowmo-gametest",
+  "version": "1.0.0",
+  "name": "SlowMo Lib GameTest",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-client-gametest": [
+      "io.themegax.slowmo.gametest.SlowmoClientGameTest"
+    ]
+  },
+  "depends": {
+    "slowmo": "*"
+  }
+}

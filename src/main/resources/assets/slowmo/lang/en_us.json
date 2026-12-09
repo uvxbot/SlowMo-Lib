@@ -1,17 +1,9 @@
 {
   "command.slowmo.reset": "Reset tickrate to default (20 TPS)",
-  "command.slowmo.changed_ticks": "Changed %s tickrate to %d TPS",
+  "command.slowmo.changed_ticks": "Changed %s tickrate to %s TPS",
   "command.slowmo.server": "server",
   "command.slowmo.client": "client(s)",
   "command.slowmo.all": "everyone's",
-  "gamerule.worldTickspeed": "World Tick Speed",
-  "config.slowmo.permissionLevel" : "Command permission level",
-  "config.slowmo.maxClientTicks" : "Max render ticks per frame",
-  "config.slowmo.pitchPercentage" : "Pitch change %",
-  "config.slowmo.tickrateCommands" : "/tps command (requires restart)",
-  "config.slowmo.changeSound" : "Should tickrate change pitch",
-  "config.slowmo.doClampPitch" : "Should clamp pitch",
-  "config.slowmo.keepTickrateOnDeath" : "Should keep tickrate on death",
-  "config.slowmo.colorSaturation" : "Color saturation",
-  "config.slowmo.fadeTimeMillis" : "Fading time milliseconds"
+  "gamerule.slowmo.world_tick_speed": "World Tick Speed",
+  "gamerule.slowmo.world_tick_speed.description": "Ticks per second the world runs at (0.1 - 1000). Kept in sync with /slowmo and /tick rate."
 }

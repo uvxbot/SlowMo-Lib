@@ -6,11 +6,11 @@
   "name": "SlowMo Lib",
   "description": "Library for controlling time.",
   "authors": [
-    "TheMegax"
+    "uvxbot"
   ],
   "contact": {
-    "homepage": "https://github.com/TheMegax/SlowMo-Lib/",
-    "sources": "https://github.com/TheMegax/SlowMo-Lib/"
+    "homepage": "https://github.com/uvxbot/SlowMo-Lib",
+    "sources": "https://github.com/uvxbot/SlowMo-Lib"
   },
 
   "license": "AGPL-3.0",
@@ -22,17 +22,20 @@
       "io.themegax.slowmo.SlowmoMain"
     ],
     "client": [
-      "io.themegax.slowmo.SlowmoClient"
+      "io.themegax.slowmo.client.SlowmoClient"
     ]
   },
   "mixins": [
-    "slowmo.mixins.json"
+    "slowmo.mixins.json",
+    {
+      "config": "slowmo.client.mixins.json",
+      "environment": "client"
+    }
   ],
-  "accessWidener" : "slowmo.accesswidener",
   "depends": {
-    "fabricloader": ">=0.13.3",
-    "fabric": "*",
-    "minecraft": "1.19.x",
-    "java": ">=17"
+    "fabricloader": ">=0.20.1",
+    "fabric-api": "*",
+    "minecraft": "~26.2",
+    "java": ">=25"
   }
 }
